@@ -58,35 +58,18 @@ export async function createCompany(formData: FormData) {
     slug = `${slug}-${Date.now().toString(36)}`
   }
 
-  const { data: company, error } = await supabase
-    .from('companies')
-    .insert({
-      name: parsed.data.name,
-      slug,
-      industry: parsed.data.industry || null,
-      size_range: parsed.data.size_range || null,
-      website_url: parsed.data.website_url || null,
-      description: parsed.data.description || null,
-    })
-    .select('id')
-    .single()
-
+  const { data: companyId, error } = await supabase.rpc('create_company', {
+    p_name: parsed.data.name,
+    p_slug: slug,
+    p_industry: parsed.data.industry || null,
+    p_size_range: parsed.data.size_range || null,
+    p_website_url: parsed.data.website_url || null,
+    p_description: parsed.data.description || null,
+  })
   if (error) return { error: error.message }
 
-  // Create admin membership for creator
-  const { error: memberError } = await supabase
-    .from('memberships')
-    .insert({
-      company_id: company.id,
-      user_id: user.id,
-      role: 'admin',
-      accepted_at: new Date().toISOString(),
-    })
-
-  if (memberError) return { error: memberError.message }
-
   revalidatePath('/dashboard')
-  return { success: true, companyId: company.id }
+  return { success: true, companyId }
 }
 
 export async function updateCompany(formData: FormData) {

@@ -14,10 +14,8 @@ export default async function ApplyPage({
   const supabase = await createClient()
 
   const { data: company } = await supabase
-    .from('companies')
-    .select('*')
-    .eq('slug', slug)
-    .single()
+    .rpc('career_company', { p_slug: slug })
+    .single<Pick<Company, 'id' | 'name' | 'logo_url' | 'description' | 'industry' | 'size_range' | 'website_url'>>()
 
   if (!company) notFound()
 
@@ -31,7 +29,7 @@ export default async function ApplyPage({
 
   if (!job) notFound()
 
-  const typedCompany = company as Company
+  const typedCompany = company
   const typedJob = job as Job
 
   return (

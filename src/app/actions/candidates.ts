@@ -270,40 +270,15 @@ export async function submitApplication(formData: FormData) {
 
   const supabase = await createClient()
 
-  // Upsert candidate
-  const { data: candidate, error: candidateError } = await supabase
-    .from('candidates')
-    .upsert({
-      company_id: companyId,
-      email,
-      first_name: first_name || null,
-      last_name: last_name || null,
-      phone: phone || null,
-      source: 'careers_page',
-    }, { onConflict: 'company_id,email' })
-    .select('id')
-    .single()
-
-  if (candidateError) return { error: candidateError.message }
-
-  // Get first pipeline stage for this job
-  const { data: firstStage } = await supabase
-    .from('pipeline_stages')
-    .select('id')
-    .eq('job_id', jobId)
-    .order('position', { ascending: true })
-    .limit(1)
-    .single()
-
-  const { error: appError } = await supabase
-    .from('applications')
-    .insert({
-      job_id: jobId,
-      candidate_id: candidate.id,
-      stage_id: firstStage?.id || null,
-      cover_letter: cover_letter || null,
-      status: 'active',
-    })
+  const { error: appError } = await supabase.rpc('submit_application', {
+    p_job: jobId,
+    p_company: companyId,
+    p_email: email,
+    p_first: first_name || null,
+    p_last: last_name || null,
+    p_phone: phone || null,
+    p_letter: cover_letter || null,
+  })
 
   if (appError) {
     if (appError.code === '23505') {

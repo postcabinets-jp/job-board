@@ -6,7 +6,6 @@ import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { createClient } from '@/lib/supabase/server'
 import type { JobWithCompany } from '@/lib/supabase/types'
-import { ApplyButton } from '@/components/jobs/apply-button'
 
 const remoteLabels: Record<string, string> = {
   onsite: 'オンサイト',
@@ -118,7 +117,9 @@ export default async function JobDetailPage({ params }: { params: Promise<{ slug
           {/* Sidebar */}
           <div className="space-y-4">
             <div className="border border-neutral-200 rounded-xl p-4 space-y-4">
-              <ApplyButton jobId={job.id} />
+              <Link href={`/careers/${job.company.slug}/${job.slug}/apply`} className="block">
+                <Button className="w-full">応募する</Button>
+              </Link>
 
               <div className="space-y-3 text-sm">
                 {job.location && (

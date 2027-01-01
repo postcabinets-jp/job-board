@@ -28,23 +28,6 @@ create table if not exists public.companies (
 
 alter table public.companies enable row level security;
 
-create policy "company_members_select"
-  on public.companies for select
-  using (
-    id in (
-      select company_id from public.memberships where user_id = auth.uid()
-    )
-  );
-
-create policy "company_admin_update"
-  on public.companies for update
-  using (
-    id in (
-      select company_id from public.memberships
-       where user_id = auth.uid() and role = 'admin'
-    )
-  );
-
 -- ================================================================
 -- MEMBERSHIPS
 -- ================================================================
@@ -62,23 +45,37 @@ create table if not exists public.memberships (
 
 alter table public.memberships enable row level security;
 
-create policy "members_select_own"
-  on public.memberships for select
-  using (user_id = auth.uid());
-
-create policy "admin_manage_memberships"
-  on public.memberships for all
+create policy "company_members_select"
+  on public.companies for select
   using (
-    company_id in (
+    id in (
+      select company_id from public.memberships where user_id = auth.uid()
+    )
+  );
+
+create policy "company_admin_update"
+  on public.companies for update
+  using (
+    id in (
       select company_id from public.memberships
        where user_id = auth.uid() and role = 'admin'
     )
   );
 
--- Also allow initial insert (self-join when creating company)
-create policy "members_insert_self"
-  on public.memberships for insert
-  with check (user_id = auth.uid());
+create policy "members_select_own"
+  on public.memberships for select
+  using (user_id = auth.uid());
+
+CREATE FUNCTION public.is_company_admin(target_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.memberships
+    WHERE company_id = target_id AND user_id = auth.uid() AND role IN ('admin')
+  );
+$$;
+
+CREATE POLICY "admin_manage_memberships"
+  ON public.memberships FOR ALL USING (public.is_company_admin(company_id));
 
 -- ================================================================
 -- JOBS
@@ -499,3 +496,59 @@ create trigger interviews_updated_at before update on public.interviews
   for each row execute procedure public.handle_updated_at();
 create trigger email_templates_updated_at before update on public.email_templates
   for each row execute procedure public.handle_updated_at();
+
+-- Create both rows atomically; callers cannot claim an existing organization.
+CREATE FUNCTION public.create_company(p_name text, p_slug text, p_industry text, p_size_range text, p_website_url text, p_description text)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  created public.companies%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL OR nullif(trim(p_name), '') IS NULL OR nullif(trim(p_slug), '') IS NULL THEN
+    RAISE EXCEPTION 'Invalid organization or user';
+  END IF;
+  INSERT INTO public.companies (name, slug, industry, size_range, website_url, description)
+  VALUES (p_name, p_slug, p_industry, p_size_range, p_website_url, p_description) RETURNING * INTO created;
+  INSERT INTO public.memberships (company_id, user_id, role, accepted_at)
+  VALUES (created.id, auth.uid(), 'admin', now());
+  RETURN created.id;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.create_company(text, text, text, text, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_company(text, text, text, text, text, text) TO authenticated;
+
+-- Only expose the fields shown on a published careers page.
+CREATE FUNCTION public.career_company(p_slug text)
+RETURNS TABLE(id uuid, name text, logo_url text, description text, industry text, size_range text, website_url text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT c.id, c.name, c.logo_url, c.description, c.industry, c.size_range, c.website_url
+  FROM public.companies c
+  WHERE c.slug = p_slug AND EXISTS (
+    SELECT 1 FROM public.jobs j WHERE j.company_id = c.id AND j.status = 'published'
+  );
+$$;
+
+CREATE FUNCTION public.submit_application(
+  p_job uuid, p_company uuid, p_email text, p_first text, p_last text, p_phone text, p_letter text
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  candidate uuid;
+BEGIN
+  IF p_email IS NULL OR p_email !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$' THEN
+    RAISE EXCEPTION 'Invalid email';
+  END IF;
+  PERFORM 1 FROM public.jobs
+  WHERE id = p_job AND company_id = p_company AND status = 'published' FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Job unavailable'; END IF;
+
+  -- Never let a public submission overwrite an existing candidate.
+  INSERT INTO public.candidates (company_id, email, first_name, last_name, phone, source)
+  VALUES (p_company, p_email, p_first, p_last, p_phone, 'careers_page')
+  ON CONFLICT (company_id, email) DO NOTHING;
+  SELECT id INTO STRICT candidate FROM public.candidates
+  WHERE company_id = p_company AND email = p_email;
+  INSERT INTO public.applications (job_id, candidate_id, stage_id, cover_letter)
+  VALUES (p_job, candidate, (
+    SELECT id FROM public.pipeline_stages WHERE job_id = p_job ORDER BY position LIMIT 1
+  ), p_letter);
+END;
+$$;
