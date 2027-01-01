@@ -1,4 +1,3 @@
-import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import cover from "../../docs/cover.png";
@@ -60,11 +59,6 @@ const features = [
     ]
   }
 ];
-
-export const metadata: Metadata = {
-  title: "Job Board | POSTCABINETS",
-  description: "Post jobs on a careers page and move applicants through a hiring pipeline. 求人を載せ、応募者を選考の段階ごとに管理するアプリです。",
-};
 
 export default function Home() {
   return (

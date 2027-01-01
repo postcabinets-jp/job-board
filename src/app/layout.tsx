@@ -9,8 +9,13 @@ const geistSans = Geist({
 })
 
 export const metadata: Metadata = {
-  title: 'Job Board',
-  description: '求人掲載・応募管理OSS — Open-source job board',
+  title: "Job Board | POSTCABINETS",
+  description: "Post jobs on a careers page and move applicants through a hiring pipeline. 求人を載せ、応募者を選考の段階ごとに管理するアプリです。",
+  openGraph: {
+    title: "Job Board",
+    description: "Post jobs on a careers page and move applicants through a hiring pipeline. 求人を載せ、応募者を選考の段階ごとに管理するアプリです。",
+    type: "website",
+  },
 }
 
 export default function RootLayout({
